@@ -233,7 +233,25 @@ class RemoteV2Client private constructor(context: Context) {
     @Synchronized fun tune(redirectNumber: Int, fastTune: Boolean) {
         require(redirectNumber in 0..9999) { "Channel number must be 0–9999" }
         sendKey("HOME"); Thread.sleep(500)
-        sendKey("TV"); Thread.sleep(if (fastTune) 300 else 3000)
+
+        // Robustly activate Live TV: send TV and re-send every 400 ms until
+        // currentApp confirms the TV app is in the foreground, or the existing
+        // time budget (3 s / 300 ms fast) expires. No extra wall-clock time added.
+        val tvPatterns = listOf("airtel", "xstream")
+        val budgetMs = if (fastTune) 300L else 3000L
+        val deadline = System.currentTimeMillis() + budgetMs
+        var nextTvAt = 0L  // send immediately on first loop iteration
+        while (System.currentTimeMillis() < deadline) {
+            val now = System.currentTimeMillis()
+            if (now >= nextTvAt) {
+                sendKey("TV")
+                nextTvAt = now + 400
+            }
+            Thread.sleep(80)
+            val app = currentApp ?: ""
+            if (tvPatterns.any { app.contains(it, ignoreCase = true) }) break
+        }
+
         redirectNumber.toString().forEach { digit -> sendKey("NUM_$digit"); Thread.sleep(150) }
     }
     private fun requireSession(): AurSession {
